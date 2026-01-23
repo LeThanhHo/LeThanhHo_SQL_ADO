@@ -110,7 +110,7 @@
             // 
             btExit.Location = new Point(655, 359);
             btExit.Name = "btExit";
-            btExit.Size = new Size(133, 29);
+            btExit.Size = new Size(133, 28);
             btExit.TabIndex = 5;
             btExit.Text = "Thoát";
             btExit.UseVisualStyleBackColor = true;
