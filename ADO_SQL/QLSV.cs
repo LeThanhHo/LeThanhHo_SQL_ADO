@@ -13,9 +13,10 @@ using Excel = Microsoft.Office.Interop.Excel;
 
 namespace ADO_SQL
 {
+
     public partial class QLSV : Form
     {
-
+        string mssvCu = "";
         string strCon = "Data Source=MSI;Initial Catalog=QLSV;User Id=sa;Password=sa;TrustServerCertificate=True";
 
         public QLSV()
@@ -25,7 +26,24 @@ namespace ADO_SQL
 
         private void QLSV_Load(object sender, EventArgs e)
         {
+            date_sv.MaxDate = DateTime.Now.AddYears(-18); 
+            date_sv.MinDate = DateTime.Now.AddYears(-65); 
             LoadData();
+        }
+        private bool IsMSSVDuplicateForUpdate(string currentMSSV)
+        {
+            using (SqlConnection conn = new SqlConnection(strCon))
+            {
+                conn.Open();
+               
+
+                string sql = "SELECT COUNT(*) FROM SINHVIEN WHERE MSSV = @id";
+                SqlCommand cmd = new SqlCommand(sql, conn);
+                cmd.Parameters.AddWithValue("@id", currentMSSV);
+
+                int count = (int)cmd.ExecuteScalar();
+                return count > 0;
+            }
         }
         private bool ValidateData()
         {
@@ -56,6 +74,18 @@ namespace ADO_SQL
             if (!System.Text.RegularExpressions.Regex.IsMatch(tb_name.Text, @"^[a-zA-ZÀ-ỹ\s]+$"))
             {
                 MessageBox.Show("Họ tên chỉ được chứa ký tự chữ, không chứa số và ký tự đặc biệt!", "Lỗi định dạng");
+                return false;
+            }
+
+            DateTime ngayHienTai = DateTime.Now;
+            int tuoi = ngayHienTai.Year - date_sv.Value.Year;
+
+            if (date_sv.Value.Date > ngayHienTai.AddYears(-tuoi)) tuoi--;
+
+            if (tuoi < 18 || tuoi > 65)
+            {
+                MessageBox.Show($"Tuổi sinh viên hiện tại là {tuoi}. " +
+                                "Quy định tuổi phải từ 18 đến 65!", "Lỗi ràng buộc tuổi");
                 return false;
             }
 
@@ -134,6 +164,7 @@ namespace ADO_SQL
             if (e.RowIndex < 0) return;
 
             DataGridViewRow row = dgv_QLSV.Rows[e.RowIndex];
+            mssvCu = row.Cells[1].Value?.ToString();
             tb_id.Text = row.Cells[1].Value?.ToString();
             tb_name.Text = row.Cells[2].Value?.ToString();
             tb_class.Text = row.Cells[3].Value?.ToString();
@@ -157,6 +188,7 @@ namespace ADO_SQL
                 pictureBox1.Image = (Image)row.Cells[0].Value;
             else
                 pictureBox1.Image = null;
+            tb_id.Text = mssvCu;
         }
 
         private void btn_pic_Click(object sender, EventArgs e)
@@ -213,10 +245,17 @@ namespace ADO_SQL
         {
             if (!ValidateData()) return;
 
-            if (!IsMSSVExists(tb_id.Text)) 
+            string mssvMoi = tb_id.Text.Trim();
+
+            // KIỂM TRA TRÙNG KHI SỬA:
+            // Nếu người dùng thay đổi MSSV sang một mã mới
+            if (mssvMoi != mssvCu)
             {
-                MessageBox.Show("Không tìm thấy sinh viên có mã này để cập nhật!", "Thông báo");
-                return;
+                if (IsMSSVExists(mssvMoi)) // Hàm IsMSSVExists bạn đã viết ở bước trước
+                {
+                    MessageBox.Show("Mã sinh viên mới này đã tồn tại ở một sinh viên khác!", "Lỗi trùng lặp");
+                    return;
+                }
             }
 
             try
@@ -224,13 +263,15 @@ namespace ADO_SQL
                 using (SqlConnection conn = new SqlConnection(strCon))
                 {
                     conn.Open();
+                    // Sử dụng mssvCu trong mệnh đề WHERE để định danh đúng dòng cần sửa trong DB
                     string sql = @"UPDATE SINHVIEN 
-                         SET HinhAnh=@img, HoTen=@name, Lop=@lop, Khoa=@khoa, 
+                         SET MSSV=@mssvMoi, HinhAnh=@img, HoTen=@name, Lop=@lop, Khoa=@khoa, 
                              NgaySinh=@ns, GioiTinh=@gt, KhoaHoc=@kh 
-                         WHERE MSSV=@id";
-                    SqlCommand cmd = new SqlCommand(sql, conn);
+                         WHERE MSSV=@mssvCu";
 
-                    cmd.Parameters.AddWithValue("@id", tb_id.Text);
+                    SqlCommand cmd = new SqlCommand(sql, conn);
+                    cmd.Parameters.AddWithValue("@mssvMoi", mssvMoi);
+                    cmd.Parameters.AddWithValue("@mssvCu", mssvCu);
                     cmd.Parameters.AddWithValue("@img", (object)ImageToByteArray(pictureBox1.Image) ?? DBNull.Value);
                     cmd.Parameters.AddWithValue("@name", tb_name.Text);
                     cmd.Parameters.AddWithValue("@lop", tb_class.Text);
@@ -240,16 +281,15 @@ namespace ADO_SQL
                     cmd.Parameters.AddWithValue("@kh", tb_course.Text);
 
                     cmd.ExecuteNonQuery();
-                    MessageBox.Show("Cập nhật thông tin thành công!");
+                    MessageBox.Show("Cập nhật thành công!");
                     LoadData();
                 }
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Lỗi khi sửa: " + ex.Message);
+                MessageBox.Show("Lỗi: " + ex.Message);
             }
         }
-
         private void bnt_Delete_Click(object sender, EventArgs e)
         {
             if (string.IsNullOrEmpty(tb_id.Text)) return;
